@@ -11,16 +11,19 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, ALUNO_ID } from '../firebase/config';
 
+const SLA_SECONDS = 8000; // em produção, substituir por um valor real
 
 export default function NewCallScreen({ navigation }: any) {
   const [description, setDescription] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [loadingLocation, setLoadingLocation] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   async function handleTakePhoto() {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -88,7 +91,7 @@ export default function NewCallScreen({ navigation }: any) {
       });
 
       if (local) {
-        const enderecoFormatado = `${local.street ?? 'Endereço não identificado'}, ${local.city ?? ''} - ${local.region ?? ''}`;
+        const enderecoFormatado = `${local.street ?? 'Endereço não identificado'}, ${local.city ?? ''} ${local.region ?? ''}`;
         setAddress(enderecoFormatado);
       } else {
         setAddress('Endereço não encontrado para esta coordenada.');
@@ -100,32 +103,55 @@ export default function NewCallScreen({ navigation }: any) {
     }
   }
 
-  const [saving, setSaving] = useState(false);
-
   async function handleCreateCall() {
-  setSaving(true);
- 
-  try {
-    await addDoc(collection(db, 'alunos', ALUNO_ID, 'chamados'), {
-      description,
-      photoUri,
-      address,
-      status: 'aberto',
-      criadoEm: serverTimestamp(),
-    });
- 
-    Alert.alert('Sucesso', 'Chamado registrado!');
-    setDescription('');
-    setPhotoUri(null);
-    setAddress(null);
-    navigation.navigate('CallList');
-  } catch (error) {
-    Alert.alert('Erro', 'Não foi possível salvar o chamado. Tente novamente.');
-  } finally {
-    setSaving(false);
-  }
-}
+    setSaving(true);
 
+    try {
+      const docRef = await addDoc(collection(db, 'alunos', ALUNO_ID, 'chamados'), {
+        description,
+        photoUri,
+        address,
+        status: 'aberto',
+        criadoEm: serverTimestamp(),
+      });
+
+      // Pede permissão para enviar notificações
+      const permission = await Notifications.requestPermissionsAsync();
+
+      if (permission.granted) {
+        // Agenda a notificação de alerta do SLA
+        const notificationId = await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'TechCall - Alerta de SLA',
+            body: 'O prazo de atendimento de um chamado expirou!',
+            data: { chamadoId: docRef.id },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: SLA_SECONDS,
+          },
+        });
+
+        // Salva o id da notificação no Firestore para poder cancelá-la se atendido
+        await updateDoc(docRef, { slaNotificationId: notificationId });
+      } else {
+        Alert.alert(
+          'Permissão de Notificação Negada',
+          'Você não receberá alertas de SLA. Para ativar, habilite as notificações nas configurações do seu celular.'
+        );
+      }
+
+      Alert.alert('Sucesso', 'Chamado registrado!');
+      setDescription('');
+      setPhotoUri(null);
+      setAddress(null);
+      navigation.navigate('CallList');
+    } catch (error) {
+      Alert.alert('Erro', 'Não foi possível salvar o chamado. Tente novamente.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -188,7 +214,6 @@ export default function NewCallScreen({ navigation }: any) {
         onPress={handleCreateCall}>
         <Text style={styles.buttonText}>{saving ? 'Salvando...' : 'Criar Chamado'}</Text>
       </TouchableOpacity>
-
     </ScrollView>
   );
 }
