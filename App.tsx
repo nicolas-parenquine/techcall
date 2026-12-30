@@ -41,8 +41,8 @@ export default function App() {
   useEffect(() => {
     // Reage ao toque na notificação com o app aberto ou em background
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const { chamadoId } = response.notification.request.content.data;
-      if (chamadoId && navigationRef.isReady()) {
+      const chamadoId = response.notification.request.content.data?.chamadoId;
+      if (typeof chamadoId === 'string' && chamadoId && navigationRef.isReady()) {
         navigationRef.navigate('CallDetail', { chamadoId });
       }
     });
@@ -50,7 +50,7 @@ export default function App() {
     // Reage ao caso do app ter sido aberto A PARTIR do toque (app fechado)
     const response = Notifications.getLastNotificationResponse();
     const chamadoId = response?.notification.request.content.data?.chamadoId;
-    if (chamadoId && navigationRef.isReady()) {
+    if (typeof chamadoId === 'string' && chamadoId && navigationRef.isReady()) {
       navigationRef.navigate('CallDetail', { chamadoId });
     }
 
